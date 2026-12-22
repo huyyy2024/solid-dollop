@@ -1,0 +1,65 @@
+name: Build & Release
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip & replace source if zip present
+        run: |
+          ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
+          if [ -n "$ZIP" ]; then
+            echo "Found zip: $ZIP"
+            rm -rf _unz && mkdir _unz
+            unzip -q "$ZIP" -d _unz
+            ONLY=$(ls -A _unz | head -n 1)
+            if [ "$(ls -A _unz | wc -l)" = "1" ] && [ -d "_unz/$ONLY" ]; then
+              SRC="_unz/$ONLY"
+            else
+              SRC="_unz"
+            fi
+            rm -rf src gradle build.gradle settings.gradle gradle.properties
+            cp -r "$SRC"/. .
+            rm -rf _unz
+          fi
+          if [ ! -f settings.gradle ]; then
+            echo "Creating missing settings.gradle..."
+            cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  maven { url = 'https://maven.fabricmc.net/' }
+                  gradlePluginPortal()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = 'auto-cc'
+          EOF
+          fi
+          ls -la
+          cat settings.gradle
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Build
+        run: gradle build --no-daemon --no-configuration-cache
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jar
+          path: build/libs/*.jar
